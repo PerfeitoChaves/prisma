@@ -85,6 +85,7 @@ _VALID_STORY_CATEGORIES = {
     "jogos",
     "guerra",
     "ciencia",
+    "oficial",
 }
 
 
@@ -95,8 +96,8 @@ def _resolve_cluster_category(
         return default_category
     cat_counts = Counter((a.get("category") or "brasil") for a in cluster_articles)
     majority_cat = cat_counts.most_common(1)[0][0]
-    if majority_cat == "ciencia":
-        return "ciencia"
+    if majority_cat in ("ciencia", "oficial"):
+        return majority_cat
     topic_slug = detect_topic(title, neutral_summary, majority_cat).get("slug", "geral")
     if topic_slug in _VALID_STORY_CATEGORIES:
         return topic_slug
@@ -104,7 +105,9 @@ def _resolve_cluster_category(
 
 
 def cluster_articles(
-    articles: List[Dict[str, Any]], default_category: Optional[str] = None
+    articles: List[Dict[str, Any]],
+    default_category: Optional[str] = None,
+    similarity_threshold: Optional[float] = None,
 ) -> Dict[str, int]:
     """Agrupa artigos via AgglomerativeClustering (average linkage) sobre distância cosseno."""
     if not articles:
@@ -134,11 +137,12 @@ def cluster_articles(
         np.fill_diagonal(distance_matrix, 0.0)
         distance_matrix = (distance_matrix + distance_matrix.T) / 2.0
 
+        threshold = similarity_threshold if similarity_threshold is not None else CLUSTERING_SIMILARITY_THRESHOLD
         model = AgglomerativeClustering(
             n_clusters=None,
             metric="precomputed",
             linkage="average",
-            distance_threshold=1.0 - CLUSTERING_SIMILARITY_THRESHOLD,
+            distance_threshold=1.0 - threshold,
         )
         labels = model.fit_predict(distance_matrix)
         grouped: Dict[int, List[int]] = defaultdict(list)
@@ -198,30 +202,45 @@ def cluster_articles_for_category(category: Optional[str] = None) -> int:
 
 
 def run_clustering() -> Dict[str, int]:
-    """Executa clustering cross-category para notícias (48h) e separado para ciência (7d), respeitando o orçamento gratuito de IA."""
+    """Executa clustering cross-category para notícias (48h) e blocos dedicados para fontes oficiais e ciência (7d)."""
     reset_synthesis_budget(12)
     results: Dict[str, int] = {}
     total = 0
 
-    news_articles = get_articles_for_clustering(
-        category=None,
-        hours=CLUSTERING_TIME_WINDOW_HOURS,
-        exclude_category="ciencia",
-    )
-    if news_articles:
-        news_res = cluster_articles(news_articles, default_category=None)
-        for k, v in news_res.items():
-            if k != "total_stories":
-                results[k] = results.get(k, 0) + v
-        total += news_res.get("total_stories", 0)
+    batches = [
+        (
+            get_articles_for_clustering(
+                category=None,
+                hours=CLUSTERING_TIME_WINDOW_HOURS,
+                exclude_categories=["ciencia", "oficial"],
+            ),
+            None,
+            None,
+        ),
+        (
+            get_articles_for_clustering(category="oficial", hours=168),
+            "oficial",
+            0.48,
+        ),
+        (
+            get_articles_for_clustering(category="ciencia", hours=168),
+            "ciencia",
+            None,
+        ),
+    ]
 
-    science_articles = get_articles_for_clustering(category="ciencia", hours=168)
-    if science_articles:
-        sci_res = cluster_articles(science_articles, default_category="ciencia")
-        for k, v in sci_res.items():
+    for arts, default_cat, threshold in batches:
+        if not arts:
+            continue
+        batch_res = cluster_articles(
+            arts,
+            default_category=default_cat,
+            similarity_threshold=threshold,
+        )
+        for k, v in batch_res.items():
             if k != "total_stories":
                 results[k] = results.get(k, 0) + v
-        total += sci_res.get("total_stories", 0)
+        total += batch_res.get("total_stories", 0)
 
     results["total_stories"] = total
     return results

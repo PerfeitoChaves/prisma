@@ -9,6 +9,7 @@ const imgStadium = "./images/stadium.jpg";
    ============================================================ */
 
 export type ThemeId =
+  | "oficial"
   | "politica"
   | "economia"
   | "guerra"
@@ -24,6 +25,7 @@ export interface Theme {
 }
 
 export const THEMES: Theme[] = [
+  { id: "oficial", label: "Oficial & Leis" },
   { id: "politica", label: "Política" },
   { id: "economia", label: "Economia" },
   { id: "guerra", label: "Guerra" },
@@ -44,7 +46,8 @@ export type SpectrumCategory =
   | "centro-direita"
   | "direita"
   | "independentes"
-  | "agências internacionais";
+  | "agências internacionais"
+  | "fontes oficiais";
 
 import type { GeopoliticalBloc } from "../types/geopolitics";
 export type { GeopoliticalBloc };
@@ -57,6 +60,7 @@ export interface Outlet {
   spectrum: number;
   color: string;
   site: string;
+  isOfficial?: boolean;
   spectrumCategory?: SpectrumCategory;
   spectrumLabel?: string;
   country?: string;
@@ -177,6 +181,21 @@ export const OUTLETS: Outlet[] = [
   { id: "ukrayinska_pravda", name: "Ukrayinska Pravda", short: "UP", spectrum: 50, color: "#b71c1c", site: "pravda.com.ua", spectrumCategory: "centro", spectrumLabel: "Ucrânia / Jornalismo Investigativo & Fronte", country: "UA", flag: "🇺🇦", geopoliticalBloc: "west", geopolitical_bloc: "west", geopoliticalBlocLabel: "Bloco Ocidental" },
   { id: "kyiv_post", name: "Kyiv Post", short: "KP", spectrum: 60, color: "#0277bd", site: "kyivpost.com", spectrumCategory: "centro-direita", spectrumLabel: "Ucrânia / Diplomacia & Conflito Internacional", country: "UA", flag: "🇺🇦", geopoliticalBloc: "west", geopolitical_bloc: "west", geopoliticalBlocLabel: "Bloco Ocidental" },
 
+  /* ── FONTES OFICIAIS DO GOVERNO, LEGISLATIVO & JUDICIÁRIO (13 fontes) ── */
+  { id: "camara_pecs", name: "Câmara · Novas PECs", short: "PEC", spectrum: 50, color: "#0f6a3d", site: "camara.leg.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Legislativo · PECs", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "camara_projetos", name: "Câmara · Novos PLs, PLPs e MPs", short: "PL", spectrum: 50, color: "#0f6a3d", site: "camara.leg.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Legislativo · Projetos e MPs", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "senado_proposicoes", name: "Senado · PECs e Projetos", short: "SEN", spectrum: 50, color: "#125c42", site: "senado.leg.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Senado Federal · Proposições", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "agencia_camara", name: "Agência Câmara de Notícias", short: "CAM", spectrum: 50, color: "#156d44", site: "camara.leg.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Câmara dos Deputados", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "agencia_senado", name: "Agência Senado", short: "ASN", spectrum: 50, color: "#145374", site: "senado.leg.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Senado Federal", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "agencia_gov", name: "Agência Gov (Governo Federal)", short: "GOV", spectrum: 50, color: "#0b4f6c", site: "agenciagov.ebc.com.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Poder Executivo", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "planalto_gov", name: "Palácio do Planalto (Gov.br)", short: "PLA", spectrum: 50, color: "#1b4332", site: "gov.br/planalto", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Presidência da República", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "fazenda_gov", name: "Ministério da Fazenda", short: "FAZ", spectrum: 50, color: "#1d4e89", site: "gov.br/fazenda", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Economia e Receita", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "dou_oficial", name: "Diário Oficial da União (DOU)", short: "DOU", spectrum: 50, color: "#37474f", site: "in.gov.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Atos Normativos", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "stf_oficial", name: "STF — Supremo Tribunal Federal", short: "STF", spectrum: 50, color: "#2c3e50", site: "noticias.stf.jus.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Poder Judiciário", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "stj_oficial", name: "STJ — Superior Tribunal de Justiça", short: "STJ", spectrum: 50, color: "#34495e", site: "stj.jus.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Poder Judiciário", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "tse_oficial", name: "TSE — Tribunal Superior Eleitoral", short: "TSE", spectrum: 50, color: "#283593", site: "tse.jus.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Justiça Eleitoral", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+  { id: "bcb_oficial", name: "Banco Central do Brasil (BCB)", short: "BCB", spectrum: 50, color: "#005b4f", site: "bcb.gov.br", isOfficial: true, spectrumCategory: "fontes oficiais", spectrumLabel: "Oficial / Política Monetária", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
+
   /* ── COMPATIBILIDADE / ALIASES ── */
   { id: "cnn", name: "CNN Brasil", short: "CNN", spectrum: 52, color: "#7d1f2d", site: "cnnbrasil.com.br", spectrumCategory: "centro", spectrumLabel: "Centro / Hard News", country: "BR", flag: "🇧🇷", geopoliticalBloc: "global_south", geopolitical_bloc: "global_south", geopoliticalBlocLabel: "Sul Global & Neutros" },
   { id: "bbc", name: "BBC News Brasil", short: "BBC", spectrum: 50, color: "#262626", site: "bbc.com/portuguese", spectrumCategory: "agências internacionais", spectrumLabel: "Agências Internacionais / Pública Britânica", country: "GB", flag: "🇬🇧", geopoliticalBloc: "west", geopolitical_bloc: "west", geopoliticalBlocLabel: "Bloco Ocidental" },
@@ -271,6 +290,40 @@ export interface Divergence {
   positions: { outletId: string; take: string }[];
 }
 
+export type OfficialKind =
+  | "PEC"
+  | "PL"
+  | "PLP"
+  | "MP"
+  | "STF"
+  | "STJ"
+  | "TSE"
+  | "BCB"
+  | "DOU"
+  | "GOV"
+  | "CONGRESSO";
+
+export interface CitedLawRef {
+  label: string;
+  url: string;
+}
+
+export interface OfficialDocument {
+  pdfUrl?: string;
+  proposalId?: string;
+  house?: "camara" | "senado";
+  authors?: string[];
+  status?: string;
+  dispatch?: string;
+  keywords?: string[];
+  normativeText?: string;
+  justification?: string;
+  rawExcerpt?: string;
+  pageCount?: number;
+  citedLaws?: CitedLawRef[];
+  extractedAt?: string;
+}
+
 export interface Story {
   id: string;
   theme: ThemeId;
@@ -286,6 +339,12 @@ export interface Story {
   publishedAtMs?: number;
   /** Indica se a síntese neutra foi gerada por modelo de IA gratuito */
   isAiGenerated?: boolean;
+  /** Indica pauta vinda de fonte oficial do governo, Congresso ou tribunais */
+  isOfficial?: boolean;
+  officialKind?: OfficialKind;
+  officialCode?: string;
+  officialOrgan?: string;
+  officialDoc?: OfficialDocument;
   /** selo de verificação da manchete consensual */
   stamp: string;
   image?: string;
@@ -319,6 +378,13 @@ export function getStoryTags(story: Story): string[] {
   if (text.includes("governo") || text.includes("lula") || text.includes("planalto")) tags.push("#Governo");
   if (text.includes("congresso") || text.includes("câmara") || text.includes("senado")) tags.push("#Congresso");
   if (text.includes("mercado") || text.includes("bolsa") || text.includes("ibovespa") || text.includes("fiscal")) tags.push("#Mercado");
+  if (/\bpec\b/.test(text) || text.includes("emenda à constituição")) tags.push("#PEC");
+  if (/\bplp?\s+\d+/.test(text) || text.includes("projeto de lei")) tags.push("#ProjetoDeLei");
+  if (/\bmpv?\s+\d+/.test(text) || text.includes("medida provisória")) tags.push("#MedidaProvisória");
+  if (text.includes("diário oficial") || /\bdou\b/.test(text)) tags.push("#DiárioOficial");
+  if (/\bstj\b/.test(text)) tags.push("#STJ");
+  if (/\btse\b/.test(text)) tags.push("#TSE");
+  if (text.includes("banco central") || /\bbcb\b/.test(text)) tags.push("#BancoCentral");
   if (tags.length === 0) {
     tags.push("#" + story.theme.charAt(0).toUpperCase() + story.theme.slice(1));
   }
@@ -972,6 +1038,114 @@ export const STORIES: Story[] = [
         omitted: ["Avaliações de especialistas", "Contexto comparado com a cesta básica"],
         url: "https://www.reuters.com/business/brazil-minimum-wage-2026",
         published: "há 17 h",
+      },
+    ],
+  },
+
+  /* ────────────────────────── 8 · OFICIAL & LEIS (FALLBACK) ────────────────────────── */
+  {
+    id: "oficial-pec-22-2026",
+    theme: "oficial",
+    kicker: "Oficial · Câmara dos Deputados",
+    tags: ["#PEC", "#Congresso", "#ReformaTributária"],
+    title: "PEC 22/2026 — Disciplina a transição constitucional para cobrança do Imposto Seletivo",
+    summary:
+      "Proposta de Emenda à Constituição altera o Ato das Disposições Constitucionais Transitórias (ADCT) para estabelecer regras de transição na cobrança do Imposto Seletivo.",
+    briefSummary: "Altera o ADCT para disciplinar a regra de transição do Imposto Seletivo prevista na Reforma Tributária.",
+    readTime: 3,
+    time: "Brasília",
+    isOfficial: true,
+    officialKind: "PEC",
+    officialCode: "PEC 22/2026",
+    officialOrgan: "Câmara dos Deputados",
+    stamp: "Registro oficial · Câmara dos Deputados",
+    consensus: [
+      "Proposição protocolada na Câmara dos Deputados sob o número PEC 22/2026.",
+      "Altera o Ato das Disposições Constitucionais Transitórias (ADCT) sobre a transição do Imposto Seletivo.",
+    ],
+    divergences: [],
+    blindSpot: "Documento primário oficial. Use a busca para acompanhar a repercussão editorial na imprensa.",
+    coverage: [
+      {
+        outletId: "camara_pecs",
+        framing: "Documento oficial",
+        headline: "PEC 22/2026 — Altera o ADCT para disciplinar a transição do Imposto Seletivo",
+        quote:
+          "Altera o Ato das Disposições Constitucionais Transitórias para disciplinar a transição para a cobrança do Imposto Seletivo.",
+        emphasized: ["Texto integral disponível na ficha de tramitação", "Regra de transição constitucional no ADCT"],
+        omitted: [],
+        url: "https://www.camara.leg.br/proposicoesWeb/fichadetramitacao?idProposicao=2651102",
+        published: "Brasília",
+      },
+    ],
+  },
+  {
+    id: "oficial-mp-1400-2026",
+    theme: "oficial",
+    kicker: "Oficial · Câmara dos Deputados",
+    tags: ["#MedidaProvisória", "#Congresso", "#Governo"],
+    title: "MP 1400/2026 — Prorroga prazo de vigência do programa Auxílio Gás do Povo",
+    summary:
+      "Medida Provisória altera a Lei nº 14.237/2021 para estender a vigência e os critérios operacionais de pagamento do Auxílio Gás.",
+    briefSummary: "Altera a Lei nº 14.237/2021 para prorrogar a vigência do Auxílio Gás do Povo em todo o país.",
+    readTime: 2,
+    time: "Brasília",
+    isOfficial: true,
+    officialKind: "MP",
+    officialCode: "MP 1400/2026",
+    officialOrgan: "Câmara · Poder Executivo",
+    stamp: "Registro oficial · Congresso Nacional",
+    consensus: [
+      "Medida Provisória enviada ao Congresso Nacional altera a Lei nº 14.237/2021.",
+      "Prorroga a vigência do benefício Auxílio Gás do Povo enquanto tramita para conversão em lei.",
+    ],
+    divergences: [],
+    blindSpot: "Documento primário oficial. Use a busca para acompanhar a repercussão editorial na imprensa.",
+    coverage: [
+      {
+        outletId: "camara_projetos",
+        framing: "Ato legislativo oficial",
+        headline: "MP 1400/2026 — Prorroga vigência do Auxílio Gás do Povo",
+        quote:
+          "Altera a Lei nº 14.237, de 19 de novembro de 2021, para prorrogar o prazo de vigência do Auxílio Gás do Povo.",
+        emphasized: ["Vigência imediata como Medida Provisória", "Tramitação na Câmara e no Senado"],
+        omitted: [],
+        url: "https://www.camara.leg.br/proposicoesWeb/fichadetramitacao?idProposicao=2651386",
+        published: "Brasília",
+      },
+    ],
+  },
+  {
+    id: "oficial-agenciagov-stf-bcb",
+    theme: "oficial",
+    kicker: "Oficial · Poder Executivo & Banco Central",
+    tags: ["#Governo", "#BancoCentral", "#DiárioOficial"],
+    title: "Atos e comunicados oficiais do Governo Federal, STF e Banco Central",
+    summary:
+      "Monitoramento contínuo de notas oficiais do Planalto, Ministério da Fazenda, decisões do STF, STJ, TSE e normas do Banco Central.",
+    briefSummary: "Acompanhamento direto dos comunicados do Executivo, DOU, tribunais superiores e Banco Central.",
+    readTime: 2,
+    time: "Brasília",
+    isOfficial: true,
+    officialKind: "GOV",
+    officialOrgan: "Governo Federal & Tribunais",
+    stamp: "Fonte oficial · Portal Institucional",
+    consensus: [
+      "Publicação direta via canais oficiais da EBC/Agência Gov, Diário Oficial da União e Banco Central.",
+    ],
+    divergences: [],
+    blindSpot: "Documento primário oficial. Use a busca para acompanhar a repercussão editorial na imprensa.",
+    coverage: [
+      {
+        outletId: "agencia_gov",
+        framing: "Comunicado oficial",
+        headline: "Acompanhe os atos oficiais do Governo Federal e instituições públicas",
+        quote:
+          "Portal oficial de notícias e atos públicos do Poder Executivo federal em conjunto com Câmara, Senado, STF e Banco Central.",
+        emphasized: ["Atos normativos, portarias e agendas oficiais"],
+        omitted: [],
+        url: "https://agenciagov.ebc.com.br/",
+        published: "Brasília",
       },
     ],
   },

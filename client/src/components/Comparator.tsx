@@ -36,6 +36,11 @@ export default function Comparator({
 }) {
   const allStories = stories && stories.length > 0 ? stories : STORIES;
   const story = allStories.find((s) => s.id === storyId) ?? allStories[0];
+  const multiSourceStories = allStories.filter((s) => !s.isOfficial && s.coverage.length >= 2);
+  const selectorPool = multiSourceStories.length > 0 ? multiSourceStories : allStories;
+  const selectorStories = selectorPool.some((s) => s.id === story.id)
+    ? selectorPool.slice(0, 15)
+    : [story, ...selectorPool.slice(0, 14)];
   const [selected, setSelected] = useState<string | null>(initialOutlet);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -58,35 +63,35 @@ export default function Comparator({
 
   return (
     <div className="pb-28 md:pb-16">
-      <section className="mx-auto max-w-6xl px-4 pt-6 md:pt-10">
+      <section className="mx-auto max-w-5xl px-4 pt-6 md:pt-8">
         <Kicker>Comparador de enquadramentos</Kicker>
-        <h2 className="mt-2 font-serif text-[clamp(26px,6vw,42px)] font-bold leading-[1.08] tracking-[-0.015em]">
-          Onde cada redação <span className="italic text-press">encaixa</span> o mesmo fato
+        <h2 className="mt-2 font-display text-[clamp(24px,4.5vw,36px)] font-bold leading-[1.15] tracking-[-0.025em] text-ink">
+          Onde cada redação <span className="text-press">encaixa</span> o mesmo fato
         </h2>
-        <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-ink2">
+        <p className="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-ink2">
           Escolha o fato, veja na régua onde cada redação se posiciona no espectro e compare
           manchetes, trechos literais e o que ficou de fora.
         </p>
       </section>
 
       {/* seletor de fato */}
-      <div className="no-scrollbar mx-auto mt-6 flex max-w-6xl gap-2 overflow-x-auto px-4">
-        {allStories.slice(0, 15).map((s) => (
+      <div className="no-scrollbar mx-auto mt-6 flex max-w-5xl gap-2 overflow-x-auto px-4">
+        {selectorStories.map((s) => (
           <button
             key={s.id}
             onClick={() => onSelect(s.id)}
             className={cn(
-              "flex min-h-[44px] shrink-0 items-center gap-2 rounded-full border px-4 text-[12px] font-semibold transition-colors",
+              "flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-[12.5px] font-medium transition-colors cursor-pointer",
               s.id === story.id
                 ? "border-ink bg-ink text-paper2"
-                : "border-rule bg-paper2 text-ink2 hover:border-ink/50 hover:text-ink"
+                : "border-rule bg-paper2 text-ink2 hover:border-ink/40 hover:text-ink"
             )}
             aria-pressed={s.id === story.id}
           >
             <span
               className={cn(
-                "font-serif italic",
-                s.id === story.id ? "text-marker" : "text-ink3"
+                "font-semibold",
+                s.id === story.id ? "text-paper2/80" : "text-ink3"
               )}
             >
               {themeLabel(s.theme)}
@@ -97,23 +102,23 @@ export default function Comparator({
       </div>
 
       {/* Ficha de Apuração e Cabeçalho da Pauta */}
-      <section className="mx-auto mt-6 max-w-6xl px-4">
-        <div className="border border-line bg-cream p-4 sm:p-6 shadow-[6px_6px_0_0_rgba(23,20,16,0.9)]">
+      <section className="mx-auto mt-6 max-w-5xl px-4">
+        <div className="rounded-2xl border border-line bg-paper2/70 p-5 sm:p-6">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-signal">
+            <span className="text-[11.5px] font-semibold text-signal">
               {themeLabel(story.theme)}
             </span>
             <VerdictChip story={story} />
-            <span className="ml-auto font-mono text-[9.5px] uppercase tracking-wider text-ink3">
+            <span className="ml-auto text-[12px] text-ink3 tabular-nums">
               {story.time} · {story.coverage.length} veículos apurados
             </span>
           </div>
 
-          <h3 className="mt-3 font-display text-[22px] sm:text-[28px] font-black leading-snug text-ink">
+          <h3 className="mt-3 font-display text-[22px] sm:text-[27px] font-bold leading-snug tracking-[-0.02em] text-ink">
             {markNumbers(story.title)}
           </h3>
 
-          <p className="mt-2 text-[14px] leading-relaxed text-ink2">
+          <p className="mt-2.5 text-[15px] leading-[1.6] text-ink2">
             {story.summary}
           </p>
 
@@ -121,32 +126,32 @@ export default function Comparator({
             <BiasBar story={story} size="md" showLabels />
           </div>
 
-          <div className="mt-5 border-t border-dashed border-rule pt-4">
+          <div className="mt-5 border-t border-rule pt-4">
             <FactSheet story={story} />
           </div>
         </div>
       </section>
 
       {/* bússola */}
-      <section className="mx-auto mt-6 max-w-6xl px-4">
-        <div className="rounded-lg border border-rule bg-paper2 p-4 md:p-6">
+      <section className="mx-auto mt-6 max-w-5xl px-4">
+        <div className="rounded-2xl border border-rule bg-paper2/70 p-4 md:p-6">
           <div className="flex items-baseline justify-between gap-3">
-            <p className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-ink2">
+            <p className="text-[12px] font-semibold text-ink">
               Bússola de espectro editorial
             </p>
-            <p className="hidden text-[10.5px] text-ink3 sm:block">
+            <p className="hidden text-[11.5px] text-ink3 sm:block">
               posicionamento médio da redação nesta pauta
             </p>
           </div>
 
           <div className="relative mb-1 mt-9 h-[74px] select-none md:mt-8">
             {/* régua de zonas */}
-            <div className="absolute inset-x-0 top-1/2 h-2.5 -translate-y-1/2 overflow-hidden rounded-full opacity-90">
+            <div className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 overflow-hidden rounded-full opacity-90">
               <div
                 className="h-full w-full"
                 style={{
                   background:
-                    "linear-gradient(90deg,#2456a6 0%,#4a7ab5 25%,#7d766c 50%,#b25b2e 75%,#a4252b 100%)",
+                    "linear-gradient(90deg, var(--color-bias-r) 0%, var(--color-bias-cr) 25%, var(--color-bias-c) 50%, var(--color-bias-cl) 75%, var(--color-bias-el) 100%)",
                 }}
               />
             </div>
@@ -187,8 +192,8 @@ export default function Comparator({
                     style={{
                       background: o.color,
                       boxShadow: sel
-                        ? "0 0 0 3px #fbfbfd, 0 0 0 5px #1d1a16"
-                        : "0 0 0 3px #fbfbfd",
+                        ? "0 0 0 3px var(--color-paper2), 0 0 0 5px var(--color-ink)"
+                        : "0 0 0 3px var(--color-paper2)",
                     }}
                   />
                 </button>
@@ -258,12 +263,12 @@ export default function Comparator({
       </section>
 
       {/* cartões de comparação: carrossel no celular, grade no desktop */}
-      <section className="mx-auto mt-6 max-w-6xl px-4">
+      <section className="mx-auto mt-6 max-w-5xl px-4">
         <div className="mb-2 flex items-center justify-between md:hidden">
-          <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-ink3">
-            arraste para comparar
+          <p className="text-[11px] font-medium text-ink3">
+            Arraste para comparar
           </p>
-          <p className="flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-ink3">
+          <p className="flex items-center gap-1.5 text-[11px] font-medium text-ink3">
             {cards.length} redações
             <span className="text-press">›</span>
           </p>
@@ -284,15 +289,15 @@ export default function Comparator({
       </section>
 
       {/* CTA do modo leitor */}
-      <section className="mx-auto mt-2 max-w-6xl px-4">
-        <div className="flex flex-col items-start gap-3 border-t-2 border-ink pt-5 sm:flex-row sm:items-center">
+      <section className="mx-auto mt-4 max-w-5xl px-4">
+        <div className="flex flex-col items-start gap-3 border-t border-rule pt-6 sm:flex-row sm:items-center">
           <button
             onClick={() => onRead(story.id)}
-            className="flex h-12 items-center gap-2 rounded-md bg-press px-5 text-[11.5px] font-bold uppercase tracking-[0.14em] text-paper2 transition-colors hover:bg-ink"
+            className="flex h-11 items-center gap-2 rounded-lg bg-ink px-5 text-[12px] font-semibold text-paper2 transition-colors hover:bg-press cursor-pointer"
           >
-            <ITarget className="h-4.5 w-4.5" /> Abrir modo leitor imparcial
+            <ITarget className="h-4 w-4" /> Abrir modo leitor imparcial
           </button>
-          <p className="text-[12.5px] leading-relaxed text-ink2">
+          <p className="text-[13.5px] leading-relaxed text-ink2">
             Consenso factual, choque de narrativas e o ponto cego comum —{" "}
             <MarkInline>{markNumbers(`a análise completa em ${story.readTime} min`)}</MarkInline>
           </p>
@@ -321,9 +326,9 @@ export function CoverageCard({
   return (
     <article
       className={cn(
-        "flex h-full flex-col rounded-lg border bg-paper2 p-4 transition-all duration-300 md:p-5",
+        "flex h-full flex-col rounded-2xl border bg-paper p-5 transition-all duration-200",
         highlighted
-          ? "-translate-y-1 border-ink shadow-[0_20px_44px_-24px_rgba(29,26,22,0.5)]"
+          ? "-translate-y-0.5 border-ink shadow-lg"
           : "border-rule"
       )}
     >
@@ -331,42 +336,40 @@ export function CoverageCard({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span
-              className="flex h-7 min-w-[34px] shrink-0 items-center justify-center rounded-[4px] px-1.5 text-[11px] font-bold text-paper2"
+              className="flex h-7 min-w-[34px] shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-bold text-white"
               style={{ background: o.color }}
             >
               {o.short}
             </span>
-            <span className="truncate font-serif text-[17px] font-bold leading-none">{o.name}</span>
+            <span className="truncate font-display text-[16px] font-bold leading-none text-ink">{o.name}</span>
             {o.flag && (
               <span className="text-base select-none shrink-0" title={`Origem: ${o.country || ""}`}>
                 {o.flag}
               </span>
             )}
           </div>
-          <div className="mt-2 h-[3px] w-9 rounded-full" style={{ background: o.color }} />
+          <div className="mt-2 h-[2px] w-8 rounded-full" style={{ background: o.color }} />
         </div>
         <SpectrumBadge value={o.spectrum} />
       </div>
 
-      <p className="mt-3.5 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink3">
+      <p className="mt-3.5 text-[11.5px] font-medium text-ink3">
         Enquadramento ·{" "}
-        <span className="font-serif text-[14px] font-medium normal-case italic text-ink2">
+        <span className="font-semibold text-ink2">
           “{c.framing}”
         </span>
       </p>
 
-      <blockquote className="mt-3 font-serif text-[18px] font-semibold leading-snug tracking-[-0.005em] md:text-[19px]">
-        <span className="text-press">“</span>
-        {c.headline}
-        <span className="text-press">”</span>
+      <blockquote className="mt-2.5 font-display text-[17.5px] font-semibold leading-snug tracking-[-0.01em] text-ink md:text-[18.5px]">
+        “{c.headline}”
       </blockquote>
 
       <div
-        className="mt-4 rounded-md border-l-[3px] bg-cream p-3.5"
+        className="mt-4 rounded-xl border-l-[3px] bg-paper2 p-3.5"
         style={{ borderLeftColor: o.color }}
       >
-        <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.16em] text-ink3">
-          <IQuote className="h-3 w-3" /> Trecho literal da matéria
+        <p className="flex items-center gap-1.5 text-[11px] font-semibold text-ink3">
+          <IQuote className="h-3 w-3" /> Trecho literal
         </p>
         <p className="mt-1.5 text-[14px] leading-relaxed text-ink2">{c.quote}</p>
       </div>

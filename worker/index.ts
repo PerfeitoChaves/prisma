@@ -10,20 +10,46 @@ interface Env {
 const ORIGIN = "https://perfeitochaves.github.io";
 const REPO = "PerfeitoChaves/prisma";
 const WORKFLOW = "update-news.yml";
-const SLICES = 3; // ~29 feeds por minuto, cada feed é verificado a cada 3 min (limite de 50 subrequests no plano grátis)
+const SLICES = 4; // ~29 feeds por minuto, cada feed é verificado a cada 4 min (limite de 50 subrequests no plano grátis)
 const MIN_GAP_MS = 20 * 60_000; // intervalo mínimo entre disparos do workflow (cota de 100k escritas/dia do D1 grátis)
 
 type State = { heads: Record<string, string>; lastDispatch: number };
 
-// Lê só o começo do feed e devolve o id do primeiro item
+// Lê só o começo do feed e devolve o id do primeiro item (RSS/Atom ou JSON legislativo)
 async function head(url: string): Promise<string | null> {
   try {
-    const res = await fetch(url, { headers: { "User-Agent": "prisma-watch/1.0" }, signal: AbortSignal.timeout(8000) });
+    const isSenadoProcesso = url.includes("legis.senado.leg.br/dadosabertos/processo");
+    const targetUrl =
+      isSenadoProcesso && !url.includes("ano=")
+        ? `${url}${url.includes("?") ? "&" : "?"}ano=${new Date().getUTCFullYear()}`
+        : url;
+
+    const res = await fetch(targetUrl, {
+      headers: {
+        "User-Agent": "prisma-watch/1.0",
+        Accept: "application/json, application/rss+xml, application/xml, text/xml, */*",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok || !res.body) return null;
+
+    if (isSenadoProcesso) {
+      const fullText = await res.text();
+      let lastId: string | null = null;
+      const re = /"(?:codigoMateria|id)":(\d+)/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(fullText)) !== null) lastId = m[1];
+      return lastId;
+    }
+
     const reader = res.body.getReader();
     const { value } = await reader.read();
     await reader.cancel();
     const text = new TextDecoder().decode(value);
+    const trimmed = text.trimStart();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      return (/"id":(\d+)/.exec(text) ?? /"codigoMateria":(\d+)/.exec(text))?.[1] ?? null;
+    }
     const item = text.split(/<item[\s>]|<entry[\s>]/)[1] ?? "";
     return (/<guid[^>]*>([^<]+)/.exec(item) ?? /<link[^>]*>([^<]+)/.exec(item) ?? /<id>([^<]+)/.exec(item) ?? /<link[^>]*href="([^"]+)"/.exec(item))?.[1]?.trim() ?? null;
   } catch {
@@ -68,10 +94,16 @@ type IngestBody = {
   meta: string;
 };
 
-const json = (body: unknown, status = 200) =>
+const CORS_HEADERS = { "Access-Control-Allow-Origin": "*" };
+
+const json = (body: unknown, status = 200, cors = true) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" },
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=30",
+      ...(cors ? CORS_HEADERS : {}),
+    },
   });
 
 const RETENTION_DAYS = 120; // mantém 4 meses de acervo; limpa em pequenos lotes 1x/dia para manter o D1 grátis leve (< 5 GB)
@@ -101,7 +133,7 @@ async function pruneOldRecords(env: Env): Promise<number> {
 
 // POST /prisma/api/ingest — chamado pelo GitHub Action com as pautas do ciclo
 async function ingest(request: Request, env: Env): Promise<Response> {
-  if (request.headers.get("Authorization") !== `Bearer ${env.INGEST_TOKEN}`) return json({ error: "unauthorized" }, 401);
+  if (request.headers.get("Authorization") !== `Bearer ${env.INGEST_TOKEN}`) return json({ error: "unauthorized" }, 401, false);
   const body = (await request.json()) as IngestBody;
 
   // Só regrava a pauta se o conteúdo mudou (economiza escritas do plano grátis)
@@ -127,13 +159,13 @@ async function ingest(request: Request, env: Env): Promise<Response> {
   const n = body.stories.length;
   const written = res.slice(0, n).reduce((acc, r) => acc + (r.meta.changes ?? 0), 0);
   const pruned = await pruneOldRecords(env);
-  return json({ received: n, written, articles: res[n].meta.changes ?? 0, pruned });
+  return json({ received: n, written, articles: res[n].meta.changes ?? 0, pruned }, 200, false);
 }
 
 // Espectro editorial (rótulo do veículo) em escala numérica: -2 esquerda … +2 direita
 const SV = `CASE spectrum WHEN 'left' THEN -2 WHEN 'center-left' THEN -1 WHEN 'center' THEN 0 WHEN 'center-right' THEN 1 WHEN 'right' THEN 2 END`;
-// Fontes científicas não têm espectro político: ficam fora das métricas por espectro
-const POLITICAL = `category IS NOT 'ciencia'`;
+// Fontes científicas e oficiais não têm espectro político: ficam fora das métricas por espectro
+const POLITICAL = `category NOT IN ('ciencia', 'oficial')`;
 const STATS_TTL_MS = 3 * 3600_000; // agregações varrem a tabela toda: recalcula no máx. a cada 3h (cota de leituras do D1 grátis)
 
 async function computeStats(env: Env) {
@@ -293,7 +325,7 @@ async function listStories(url: URL, env: Env): Promise<Response> {
   const tail = meta && meta.startsWith("{") && meta.length > 2 ? `,${meta.slice(1, -1)}` : "";
   const body = `${head},"stories":[${results.map((r) => r.data).join(",")}]${tail}}`;
   return new Response(body, {
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30", ...CORS_HEADERS },
   });
 }
 
@@ -312,7 +344,7 @@ async function searchStories(url: URL, env: Env): Promise<Response> {
   const head = JSON.stringify({ query: q, count: results.length }).slice(0, -1);
   const body = `${head},"stories":[${results.map((r) => r.data).join(",")}]}`;
   return new Response(body, {
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=60" },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=60", ...CORS_HEADERS },
   });
 }
 
@@ -331,7 +363,7 @@ async function metaFeedSlice(
       [outKey]: parsed[field] ?? [],
     }),
     {
-      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=300" },
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=300", ...CORS_HEADERS },
     }
   );
 }
@@ -408,8 +440,55 @@ async function rssFeed(env: Env): Promise<Response> {
     `</rss>\n`;
 
   return new Response(xml, {
-    headers: { "Content-Type": "application/rss+xml; charset=utf-8", "Cache-Control": "public, max-age=300" },
+    headers: { "Content-Type": "application/rss+xml; charset=utf-8", "Cache-Control": "public, max-age=300", ...CORS_HEADERS },
   });
+}
+
+const OFFICIAL_PDF_ALLOWLIST: RegExp[] = [
+  /^https:\/\/www\.camara\.leg\.br\/proposicoesWeb\/prop_mostrarintegra\?codteor=\d+$/,
+  /^https:\/\/legis\.senado\.(?:gov|leg)\.br\/sdleg-getter\/dadosabertos\/documento\/[A-Za-z0-9-]+$/,
+];
+
+async function proxyOfficialPdf(url: URL, method: string): Promise<Response> {
+  if (method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Access-Control-Max-Age": "86400",
+      },
+    });
+  }
+  if (method !== "GET") {
+    return json({ error: "method not allowed" }, 405);
+  }
+  const target = (url.searchParams.get("url") ?? "").trim();
+  if (!OFFICIAL_PDF_ALLOWLIST.some((re) => re.test(target))) {
+    return json({ error: "invalid url" }, 400);
+  }
+  try {
+    const upstream = await fetch(target, {
+      headers: { "User-Agent": "prisma-official-pdf/1.0", Accept: "application/pdf,*/*" },
+      redirect: "follow",
+      cf: { cacheEverything: true, cacheTtl: 86400 },
+      signal: AbortSignal.timeout(12000),
+    });
+    const ct = (upstream.headers.get("content-type") ?? "").toLowerCase();
+    if (!upstream.ok || !upstream.body || (!ct.includes("pdf") && !ct.includes("octet-stream"))) {
+      return json({ error: "upstream pdf unavailable", status: upstream.status }, 502);
+    }
+    return new Response(upstream.body, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Cache-Control": "public, max-age=86400",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  } catch {
+    return json({ error: "upstream timeout" }, 502);
+  }
 }
 
 export default {
@@ -422,12 +501,13 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/prisma") return Response.redirect(`${url.origin}/prisma/`, 301);
     if (url.pathname === "/prisma/api/ingest" && request.method === "POST")
-      return ingest(request, env).catch((e) => json({ error: String(e) }, 500));
+      return ingest(request, env).catch((e) => json({ error: String(e) }, 500, false));
     if (url.pathname === "/prisma/api/stories") return listStories(url, env);
     if (url.pathname === "/prisma/api/search") return searchStories(url, env);
     if (url.pathname === "/prisma/api/trends") return metaFeedSlice(env, "trends", "trends");
     if (url.pathname === "/prisma/api/live/channels") return metaFeedSlice(env, "live_channels", "channels");
     if (url.pathname === "/prisma/api/stats") return stats(env);
+    if (url.pathname === "/prisma/api/official-pdf") return proxyOfficialPdf(url, request.method);
     if (url.pathname === "/prisma/feed.xml" || url.pathname === "/prisma/api/rss") return rssFeed(env);
     const path = url.pathname.startsWith("/prisma/") ? url.pathname : `/prisma${url.pathname}`;
     return fetch(ORIGIN + path + url.search, {

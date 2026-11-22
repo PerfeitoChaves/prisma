@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { COVER_STORY, STORIES, TICKER, type Story, type TickerItem } from "./data/news";
 import { DEFAULT_MEDIA_ITEM, RADIO_STATIONS, TV_CHANNELS, type LiveMediaItem } from "./data/media";
+import { fetchLiveOfficialProposals, mergeOfficialStories } from "./utils/officialGovService";
+import { fetchPrismaApi } from "./utils/apiBase";
 import { mapApiStoryToStory, mapCategoryToTheme, type ApiStory } from "./utils/storyMapper";
 import { Dock, TopBar } from "./components/Chrome";
 import CoverPage from "./components/CoverPage";
@@ -36,6 +38,7 @@ export default function App() {
   const [focusOutlet, setFocusOutlet] = useState<string | null>(null);
   const [readerId, setReaderId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchInitialQuery, setSearchInitialQuery] = useState("");
   const [savedOpen, setSavedOpen] = useState(false);
   const [saved, setSaved] = useState<string[]>(() => loadLS<string[]>("fc-saved", []));
   const [fontStep, setFontStep] = useState<number>(() => loadLS<number>("fc-font", 1));
@@ -52,7 +55,7 @@ export default function App() {
     try {
       localStorage.setItem("prisma-theme", darkMode ? "dark" : "light");
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute("content", darkMode ? "#121110" : "#171410");
+      if (meta) meta.setAttribute("content", darkMode ? "#09090b" : "#ffffff");
     } catch {
       /* ignore */
     }
@@ -97,35 +100,47 @@ export default function App() {
     }
   }, [tvChannels, activeMedia]);
 
-  /* Carrega notícias reais do banco FastAPI (/api/stories) e lives dinâmicas */
+  /* Carrega notícias reais do banco (/api/stories), lives dinâmicas e proposições oficiais */
   useEffect(() => {
     let mounted = true;
     async function loadApiStories() {
+      const liveOfficialPromise = fetchLiveOfficialProposals().catch(() => [] as Story[]);
+
       try {
         let data = null;
+        let apiOfficialStories: Story[] = [];
+        const counts: Record<string, number> = {};
+
         // 1. Tenta a API (Worker + D1 em pchaves.org/prisma/api, ou FastAPI local em /api)
         try {
-          const res = await fetch("./api/stories?limit=60&min_sources=1");
+          const [res, officialApiRes] = await Promise.all([
+            fetchPrismaApi("/api/stories?limit=60&min_sources=1"),
+            fetchPrismaApi("/api/stories?limit=20&category=oficial").catch(() => null),
+          ]);
           if (res.ok) {
             data = await res.json();
             if (mounted) {
               setNextBefore(data?.next_before ?? null);
               setFeedTotals({ stories: data?.total_stories, sources: data?.sources_count });
-              const counts: Record<string, number> = {};
               for (const [cat, n] of Object.entries((data?.category_counts ?? {}) as Record<string, number>)) {
                 const t = mapCategoryToTheme(cat);
                 counts[t] = (counts[t] ?? 0) + n;
               }
-              setThemeCounts(counts);
+            }
+          }
+          if (officialApiRes && officialApiRes.ok) {
+            const offData = await officialApiRes.json();
+            if (Array.isArray(offData?.stories)) {
+              apiOfficialStories = offData.stories.map((s: ApiStory) => mapApiStoryToStory(s));
             }
           }
         } catch {
-          // ambiente estático (GitHub Pages)
+          // ambiente estático (GitHub Pages / preview local)
         }
 
-        // Tenta carregar canais de TV ao vivo dinâmicos da API local
+        // Tenta carregar canais de TV ao vivo dinâmicos da API
         try {
-          const liveRes = await fetch("./api/live/channels");
+          const liveRes = await fetchPrismaApi("/api/live/channels");
           if (liveRes.ok) {
             const liveData = await liveRes.json();
             if (liveData && Array.isArray(liveData.channels) && liveData.channels.length > 0 && mounted) {
@@ -157,19 +172,43 @@ export default function App() {
           setTickerItems(data.ticker);
         }
 
-        if (data && data.stories && Array.isArray(data.stories) && data.stories.length > 0) {
-          const mapped: Story[] = data.stories.map((s: ApiStory) => mapApiStoryToStory(s));
-          if (mounted) {
-            setStories(mapped);
-            setCompareId(mapped[0].id);
-            setLoading(false);
-          }
-        } else {
-          if (mounted) setLoading(false);
+        const baseStories: Story[] =
+          data && data.stories && Array.isArray(data.stories) && data.stories.length > 0
+            ? data.stories.map((s: ApiStory) => mapApiStoryToStory(s))
+            : STORIES;
+
+        const withApiOfficial = mergeOfficialStories(baseStories, apiOfficialStories);
+        if (mounted) {
+          setStories(withApiOfficial);
+          const defaultCompare =
+            withApiOfficial.find((s) => !s.isOfficial && s.coverage.length >= 2) ?? withApiOfficial[0];
+          if (defaultCompare) setCompareId(defaultCompare.id);
+          if (Object.keys(counts).length > 0) setThemeCounts(counts);
+          setLoading(false);
+        }
+
+        // 3. Mescla proposições legislativas ao vivo (Câmara & Senado) sem travar a renderização inicial
+        const liveOfficial = await liveOfficialPromise;
+        if (mounted && liveOfficial.length > 0) {
+          setStories((prev) => {
+            const merged = mergeOfficialStories(prev, liveOfficial);
+            const officialTotal = merged.filter((s) => s.theme === "oficial").length;
+            setThemeCounts((prevCounts) => ({
+              ...prevCounts,
+              oficial: Math.max(prevCounts.oficial ?? 0, officialTotal),
+            }));
+            return merged;
+          });
         }
       } catch (err) {
         console.warn("[App] Usando acervo editorial local:", err);
-        if (mounted) setLoading(false);
+        const liveOfficial = await liveOfficialPromise;
+        if (mounted) {
+          if (liveOfficial.length > 0) {
+            setStories((prev) => mergeOfficialStories(prev, liveOfficial));
+          }
+          setLoading(false);
+        }
       }
     }
     loadApiStories();
@@ -360,7 +399,7 @@ export default function App() {
         const params = new URLSearchParams({ limit: "60" });
         if (before) params.set("before", before);
         if (theme) params.set("category", theme);
-        const res = await fetch(`./api/stories?${params}`);
+        const res = await fetchPrismaApi(`/api/stories?${params}`);
         if (!res.ok) return;
         const data = await res.json();
         const older: Story[] = (data.stories ?? []).map((s: ApiStory) => mapApiStoryToStory(s));
@@ -408,21 +447,37 @@ export default function App() {
     else openComparador(storyId, outlet);
   };
 
+  const openSearchWithQuery = useCallback((initialQuery?: string) => {
+    setSearchInitialQuery(initialQuery ?? "");
+    setSearchOpen(true);
+  }, []);
+
   const toggleSave = (id: string) =>
     setSaved((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+
+  const handleToggleTheme = useCallback(() => {
+    const root = document.documentElement;
+    root.classList.add("theme-switching");
+    setDarkMode((d) => !d);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        root.classList.remove("theme-switching");
+      });
+    });
+  }, []);
 
   const readerStory = readerId ? stories.find((s) => s.id === readerId) ?? null : null;
 
   return (
-    <div className="noise min-h-screen">
+    <div className="min-h-screen bg-paper text-ink">
       <TopBar
         view={view}
         onNav={handleNav}
-        onSearch={() => setSearchOpen(true)}
+        onSearch={() => openSearchWithQuery()}
         onSaved={() => setSavedOpen(true)}
         savedCount={saved.length}
         darkMode={darkMode}
-        onToggleTheme={() => setDarkMode((d) => !d)}
+        onToggleTheme={handleToggleTheme}
       />
 
       {/* Banner de instalação PWA */}
@@ -449,7 +504,7 @@ export default function App() {
             onRead={setReaderId}
             saved={saved}
             onToggleSave={toggleSave}
-            onSearchClick={() => setSearchOpen(true)}
+            onSearchClick={openSearchWithQuery}
           />
         ) : view === "comparador" ? (
           <Comparator
@@ -527,6 +582,10 @@ export default function App() {
             setReaderId(null);
             openComparador(id);
           }}
+          onSearchPress={(q) => {
+            setReaderId(null);
+            openSearchWithQuery(q);
+          }}
           isSaved={saved.includes(readerStory.id)}
           onToggleSave={toggleSave}
         />
@@ -545,6 +604,7 @@ export default function App() {
       <SearchModal
         open={searchOpen}
         stories={stories}
+        initialQuery={searchInitialQuery}
         onClose={() => setSearchOpen(false)}
         onOpenStory={openFromSearch}
         onAddStories={handleAddStories}

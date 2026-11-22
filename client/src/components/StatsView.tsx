@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, RefreshCw } from "lucide-react";
+import { fetchPrismaApi } from "../utils/apiBase";
 
 /* Observatório de viés: estatísticas de todo o acervo coletado (GET ./api/stats, Worker + D1) */
 
@@ -113,7 +114,7 @@ export default function StatsView() {
   const [sortKey, setSortKey] = useState<SortKey>("articles");
 
   useEffect(() => {
-    fetch("./api/stats")
+    fetchPrismaApi("/api/stats")
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then(setData)
       .catch(() => setError(true));

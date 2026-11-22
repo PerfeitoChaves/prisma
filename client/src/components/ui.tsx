@@ -64,7 +64,7 @@ export function Reveal({
   );
 }
 
-/* ---------- marca-texto orgânico ---------- */
+/* ---------- realce tipográfico discreto ---------- */
 export function Mark({
   children,
   tone = "yellow",
@@ -79,10 +79,8 @@ export function Mark({
   return (
     <span
       className={cn(
-        "marker",
-        tone === "blue" && "marker-blue",
-        on && "on",
-        "px-[0.12em]",
+        "rounded px-1 font-semibold text-ink tabular-nums",
+        tone === "blue" ? "marker-blue" : on ? "bg-paper-deep" : "",
         className
       )}
     >
@@ -94,7 +92,7 @@ export function Mark({
 const NUM_RE =
   /\b(R\$\s?\d[\d.,]*|\d+(?:[.,]\d+)?\s?(?:%|a\.a\.|p\.p\.|pts|mil|bi|min|h)?|\d{1,2}\s+a\s+\d{1,2})\b/g;
 
-/** destaca números-chave com o marcador amarelo */
+/** destaca números-chave com peso tipográfico limpo (sem marca-texto amarelo) */
 export function markNumbers(text: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
@@ -104,7 +102,11 @@ export function markNumbers(text: string): ReactNode[] {
   while ((m = NUM_RE.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const tok = m[0];
-    out.push(<Mark key={k++}>{tok}</Mark>);
+    out.push(
+      <span key={k++} className="font-semibold text-ink tabular-nums">
+        {tok}
+      </span>
+    );
     last = m.index + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -200,7 +202,7 @@ export function OutletTag({
   return (
     <span className={cn("inline-flex items-center gap-1.5", className)}>
       <span
-        className="flex h-[18px] min-w-[27px] items-center justify-center rounded-[3px] px-1 font-sans text-[9px] font-bold tracking-wide text-paper2"
+        className="flex h-[18px] min-w-[27px] items-center justify-center rounded-[3px] px-1 font-sans text-[9px] font-bold tracking-wide text-white"
         style={{ background: o.color }}
       >
         {o.short}
@@ -230,7 +232,7 @@ export function Kicker({ children, className }: { children: ReactNode; className
   return (
     <p
       className={cn(
-        "text-[10.5px] font-bold uppercase tracking-[0.18em] text-press",
+        "text-[11px] font-semibold uppercase tracking-[0.08em] text-signal",
         className
       )}
     >
@@ -243,11 +245,11 @@ export function VerifiedStamp({ text, className }: { text: string; className?: s
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-paper2",
+        "inline-flex items-center gap-1.5 rounded-full border border-rule bg-paper2 px-2.5 py-1 text-[11px] font-medium text-ink2",
         className
       )}
     >
-      <span className="animate-pulse-soft h-1.5 w-1.5 rounded-full bg-marker" />
+      <span className="animate-pulse-soft h-1.5 w-1.5 rounded-full bg-leaf" />
       {text}
     </span>
   );

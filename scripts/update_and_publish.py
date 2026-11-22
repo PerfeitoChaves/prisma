@@ -267,7 +267,11 @@ async def main():
 
     # 4. Obtém as pautas consolidadas e canais ao vivo
     # Com D1 (Action) envia bem mais pautas; o latest.json local continua leve
-    stories = get_stories(limit=150 if os.environ.get("PRISMA_INGEST_TOKEN") else 60, min_sources=1)
+    main_limit = 120 if os.environ.get("PRISMA_INGEST_TOKEN") else 50
+    main_stories = get_stories(limit=main_limit, min_sources=1)
+    official_stories = get_stories(category="oficial", limit=30, min_sources=1)
+    seen_story_ids = {s["id"] for s in main_stories}
+    stories = [*main_stories, *(s for s in official_stories if s["id"] not in seen_story_ids)]
     stats = get_database_stats()
     now_utc = datetime.now(timezone.utc)
 

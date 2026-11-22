@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../utils/cn";
 import { STORIES, outletById, type Story } from "../data/news";
+import { fetchPrismaApi } from "../utils/apiBase";
 import { mapApiStoryToStory, type ApiStory } from "../utils/storyMapper";
 import {
   IBookmark,
@@ -28,17 +29,19 @@ interface Hit {
 export function SearchModal({
   open,
   stories = STORIES,
+  initialQuery = "",
   onClose,
   onOpenStory,
   onAddStories,
 }: {
   open: boolean;
   stories?: Story[];
+  initialQuery?: string;
   onClose: () => void;
   onOpenStory: (storyId: string, mode: "reader" | "comparador", outletId?: string) => void;
   onAddStories?: (newStories: Story[]) => void;
 }) {
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuery);
   const [idx, setIdx] = useState(0);
   const [searchingLive, setSearchingLive] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -48,7 +51,7 @@ export function SearchModal({
     if (!term || searchingLive) return;
     setSearchingLive(true);
     try {
-      const res = await fetch(`./api/search?q=${encodeURIComponent(term)}&live=true`);
+      const res = await fetchPrismaApi(`/api/search?q=${encodeURIComponent(term)}&live=true`);
       if (res.ok) {
         const data = await res.json();
         if (data.stories && Array.isArray(data.stories) && data.stories.length > 0) {
@@ -67,12 +70,12 @@ export function SearchModal({
 
   useEffect(() => {
     if (open) {
-      setQ("");
+      setQ(initialQuery);
       setIdx(0);
       const t = setTimeout(() => inputRef.current?.focus(), 40);
       return () => clearTimeout(t);
     }
-  }, [open]);
+  }, [open, initialQuery]);
 
   const hits = useMemo<Hit[]>(() => {
     const query = q.trim().toLowerCase();

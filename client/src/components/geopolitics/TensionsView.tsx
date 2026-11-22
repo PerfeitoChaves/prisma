@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback, useRef } from "react"
 import type { Story } from "../../data/news";
 import { HOTSPOTS, getHotspot, normalizeHotspotId } from "../../data/geopolitics";
 import { HOTSPOT_RULES, matchStoriesForHotspot } from "../../utils/hotspotMatcher";
+import { fetchPrismaApi } from "../../utils/apiBase";
 import { mapApiStoryToStory, type ApiStory } from "../../utils/storyMapper";
 import TacticalWorldMap from "./TacticalWorldMap";
 import TacticalLeafletMap from "./TacticalLeafletMap";
@@ -76,8 +77,8 @@ export const TensionsView: React.FC<TensionsViewProps> = ({
     async function loadGeoFeeds() {
       try {
         const [warRes, worldRes] = await Promise.allSettled([
-          fetch("./api/stories?category=guerra&limit=40"),
-          fetch("./api/stories?category=mundo&limit=40"),
+          fetchPrismaApi("/api/stories?category=guerra&limit=40"),
+          fetchPrismaApi("/api/stories?category=mundo&limit=40"),
         ]);
         const collected: Story[] = [];
         for (const res of [warRes, worldRes]) {
@@ -152,7 +153,7 @@ export const TensionsView: React.FC<TensionsViewProps> = ({
     let active = true;
     setLoadingHotspotStories(true);
 
-    fetch(`./api/search?q=${encodeURIComponent(rule.searchQuery)}`)
+    fetchPrismaApi(`/api/search?q=${encodeURIComponent(rule.searchQuery)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !Array.isArray(data?.stories)) return;

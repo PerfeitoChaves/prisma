@@ -9,11 +9,11 @@ export const BIAS_LABELS: Record<number, string> = {
 };
 
 export const BIAS_COLORS: Record<number, string> = {
-  [-2]: "#C1272D",
-  [-1]: "#DE7A4F",
-  0: "#8E887C",
-  1: "#6C8EBF",
-  2: "#2B50AA",
+  [-2]: "#dc2626",
+  [-1]: "#f97316",
+  0: "#94a3b8",
+  1: "#60a5fa",
+  2: "#2563eb",
 };
 
 export const BIAS_ORDER = [-2, -1, 0, 1, 2] as const;
@@ -70,12 +70,27 @@ export function computeBalanceScore(left: number, center: number, right: number)
 export type CoverageVerdict = {
   label: string;
   detail: string;
-  tone: "balanced" | "left" | "right" | "single" | "partial";
+  tone: "balanced" | "left" | "right" | "single" | "partial" | "official";
   balanceScore: number;
   readingTip: string;
 };
 
 export function coverageVerdict(story: Story): CoverageVerdict {
+  const allOfficial =
+    Boolean(story.isOfficial) &&
+    story.coverage.length > 0 &&
+    story.coverage.every((c) => outletById(c.outletId).isOfficial);
+
+  if (allOfficial) {
+    return {
+      label: "Fonte oficial",
+      detail: "Registro primário publicado diretamente por órgão público, Legislativo ou Judiciário.",
+      tone: "official",
+      balanceScore: 100,
+      readingTip: "Abra o documento oficial ou pesquise a repercussão na imprensa.",
+    };
+  }
+
   const slices = storyDistribution(story);
   const left = (slices.find((s) => s.bias === -2)?.count ?? 0) + (slices.find((s) => s.bias === -1)?.count ?? 0);
   const center = slices.find((s) => s.bias === 0)?.count ?? 0;

@@ -23,6 +23,7 @@ from backend.database import (
     save_story_analysis,
 )
 from backend.ingestion.collector import run_collector, load_sources
+from backend.ingestion.official_pdf import is_allowed_official_pdf_url
 from backend.analysis.clustering import run_clustering
 from backend.analysis.reader import get_article_reading_view
 from backend.analysis.story_compiler import compile_story_summary
@@ -645,6 +646,39 @@ async def system_stats():
 async def rss_feed():
     stories = get_stories(limit=40, min_sources=1)
     return Response(content=generate_rss_feed(stories), media_type="application/rss+xml; charset=utf-8")
+
+
+@router.get("/official-pdf")
+async def proxy_official_pdf(url: str = Query(..., description="URL oficial do documento PDF (Câmara ou Senado)")):
+    """Repassa PDF oficial da Câmara ou do Senado com allowlist estrita."""
+    target = url.strip()
+    if not is_allowed_official_pdf_url(target):
+        raise HTTPException(status_code=400, detail="URL oficial não permitida")
+
+    max_bytes = 6 * 1024 * 1024
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+            resp = await client.get(
+                target,
+                headers={"User-Agent": "prisma-official-pdf/1.0", "Accept": "application/pdf,*/*"},
+            )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Falha ao obter PDF oficial: {exc}")
+
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"Origem oficial retornou HTTP {resp.status_code}")
+    if len(resp.content) > max_bytes:
+        raise HTTPException(status_code=413, detail="Documento PDF excede limite de 6 MB")
+    ct = (resp.headers.get("content-type") or "").lower()
+    if "pdf" not in ct and "octet-stream" not in ct and not resp.content.startswith(b"%PDF"):
+        raise HTTPException(status_code=502, detail="Resposta recebida não é um PDF válido")
+
+    return Response(
+        content=resp.content,
+        media_type="application/pdf",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
 
 @router.post("/refresh")
 async def trigger_refresh():

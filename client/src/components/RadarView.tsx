@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { type Story } from "../data/news";
 import { DEFAULT_TRENDS, type TrendItem } from "../data/trends";
+import { fetchPrismaApi } from "../utils/apiBase";
 import { mapApiStoryToStory, type ApiStory } from "../utils/storyMapper";
 import { cn } from "../utils/cn";
 
@@ -51,8 +52,8 @@ export default function RadarView({
     else setLoading(true);
 
     try {
-      const url = isManualRefresh ? "./api/trends?refresh=true" : "./api/trends";
-      const res = await fetch(url);
+      const url = isManualRefresh ? "/api/trends?refresh=true" : "/api/trends";
+      const res = await fetchPrismaApi(url);
       if (res.ok) {
         const data = await res.json();
         if (data.trends && Array.isArray(data.trends) && data.trends.length > 0) {
@@ -128,7 +129,7 @@ export default function RadarView({
       // Chama busca em tempo real se online
       setCrossSearching(true);
       try {
-        const res = await fetch(`./api/search?q=${encodeURIComponent(topicClean)}&live=true`);
+        const res = await fetchPrismaApi(`/api/search?q=${encodeURIComponent(topicClean)}&live=true`);
         if (res.ok) {
           const data = await res.json();
           if (data.stories && Array.isArray(data.stories) && data.stories.length > 0) {

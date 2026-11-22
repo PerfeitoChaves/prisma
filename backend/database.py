@@ -30,12 +30,13 @@ def init_db():
                 sentiment_label TEXT DEFAULT 'neutral',
                 full_text TEXT,
                 executive_summary TEXT,
+                official_doc TEXT,
                 created_at TEXT NOT NULL
             );
         """)
 
         # Migration helper for existing databases
-        for col in ["full_text", "executive_summary", "title_original", "summary_original", "full_text_original", "executive_summary_original"]:
+        for col in ["full_text", "executive_summary", "title_original", "summary_original", "full_text_original", "executive_summary_original", "official_doc"]:
             try:
                 cursor.execute(f"ALTER TABLE articles ADD COLUMN {col} TEXT;")
             except Exception:
@@ -101,14 +102,20 @@ def save_article(article_data: Dict[str, Any]) -> bool:
     with get_connection() as conn:
         cursor = conn.cursor()
         now = datetime.utcnow().isoformat()
+        raw_off_doc = article_data.get("official_doc")
+        off_doc_json = (
+            json.dumps(raw_off_doc, ensure_ascii=False)
+            if isinstance(raw_off_doc, dict)
+            else (raw_off_doc if isinstance(raw_off_doc, str) and raw_off_doc.strip() else None)
+        )
         try:
             cursor.execute("""
                 INSERT INTO articles (
                     id, source_id, source_name, title, link, summary,
                     published_at, category, spectrum, language,
                     loaded_words, subjectivity_score, sentiment_label,
-                    title_original, summary_original, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    title_original, summary_original, official_doc, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(link) DO UPDATE SET
                     title=excluded.title,
                     summary=excluded.summary,
@@ -116,7 +123,8 @@ def save_article(article_data: Dict[str, Any]) -> bool:
                     summary_original=excluded.summary_original,
                     loaded_words=excluded.loaded_words,
                     subjectivity_score=excluded.subjectivity_score,
-                    sentiment_label=excluded.sentiment_label
+                    sentiment_label=excluded.sentiment_label,
+                    official_doc=COALESCE(excluded.official_doc, articles.official_doc)
             """, (
                 article_data["id"],
                 article_data["source_id"],
@@ -133,6 +141,7 @@ def save_article(article_data: Dict[str, Any]) -> bool:
                 article_data.get("sentiment_label", "neutral"),
                 article_data.get("title_original", article_data["title"]),
                 article_data.get("summary_original", article_data.get("summary", "")),
+                off_doc_json,
                 now
             ))
             conn.commit()
@@ -145,6 +154,7 @@ def get_articles_for_clustering(
     category: Optional[str] = None,
     hours: int = 48,
     exclude_category: Optional[str] = None,
+    exclude_categories: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     with get_connection() as conn:
         cursor = conn.cursor()
@@ -156,9 +166,13 @@ def get_articles_for_clustering(
         if use_cat:
             base_filters.append("category = ?")
             base_params.append(category)
-        if exclude_category:
-            base_filters.append("category != ?")
-            base_params.append(exclude_category)
+        excluded = list(exclude_categories or [])
+        if exclude_category and exclude_category not in excluded:
+            excluded.append(exclude_category)
+        if excluded:
+            placeholders = ",".join(["?"] * len(excluded))
+            base_filters.append(f"category NOT IN ({placeholders})")
+            base_params.extend(excluded)
 
         rows = []
         if hours and hours > 0:
@@ -310,6 +324,20 @@ def detect_topic(title: str, summary: str = "", category: str = "brasil") -> Dic
     if cat == "ciencia":
         return {"name": "CIÊNCIA & PAPERS", "slug": "ciencia", "icon": ""}
 
+    # 0b. Fontes Oficiais (PECs, Projetos de Lei, MPs, Atos do Executivo e Tribunais)
+    if cat == "oficial":
+        if "pec " in text or "emenda à constituição" in text or "emenda a constituicao" in text:
+            return {"name": "OFICIAL · PEC", "slug": "oficial", "icon": ""}
+        if "mp " in text or "mpv " in text or "medida provisória" in text or "medida provisoria" in text:
+            return {"name": "OFICIAL · MEDIDA PROVISÓRIA", "slug": "oficial", "icon": ""}
+        if any(k in text for k in ["pl ", "plp ", "pls ", "câmara", "camara", "senado", "projeto de lei", "congresso"]):
+            return {"name": "OFICIAL · LEGISLATIVO", "slug": "oficial", "icon": ""}
+        if any(k in text for k in ["stf", "stj", "tse", "supremo", "tribunal"]):
+            return {"name": "OFICIAL · JUDICIÁRIO", "slug": "oficial", "icon": ""}
+        if any(k in text for k in ["banco central", "bcb", "selic", "fazenda", "receita federal", "copom"]):
+            return {"name": "OFICIAL · ECONOMIA & BC", "slug": "oficial", "icon": ""}
+        return {"name": "OFICIAL · GOVERNO", "slug": "oficial", "icon": ""}
+
     # 1. Games / Jogos
     if cat == "jogos" or any(k in text for k in ["game", "games", "jogo", "jogos", "playstation", "ps5", "ps4", "xbox", "nintendo", "switch", "steam", "gamer", "rpg", "gta", "fortnite", "zelda", "esports", "gameplay", "remake"]):
         return {"name": "GAMES & CULTURA", "slug": "jogos", "icon": ""}
@@ -345,6 +373,36 @@ def detect_topic(title: str, summary: str = "", category: str = "brasil") -> Dic
     return {"name": "BRASIL & SOCIEDADE" if cat == "brasil" else "NOTÍCIAS GERAIS", "slug": "geral", "icon": ""}
 
 
+def _attach_story_articles(cursor: sqlite3.Cursor, story: Dict[str, Any]) -> None:
+    """Anexa os artigos ao cluster promovendo eventual `official_doc` para a raiz da pauta."""
+    cursor.execute("""
+        SELECT a.* FROM articles a
+        JOIN story_articles sa ON a.id = sa.article_id
+        WHERE sa.story_id = ?
+        ORDER BY a.published_at DESC
+    """, (story["id"],))
+    articles: List[Dict[str, Any]] = []
+    promoted_doc: Optional[Dict[str, Any]] = None
+    for a in cursor.fetchall():
+        art = dict(a)
+        art["loaded_words"] = json.loads(art.get("loaded_words") or "[]")
+        raw_doc = art.pop("official_doc", None)
+        if promoted_doc is None and raw_doc:
+            if isinstance(raw_doc, dict):
+                promoted_doc = raw_doc
+            elif isinstance(raw_doc, str):
+                try:
+                    parsed = json.loads(raw_doc)
+                    if isinstance(parsed, dict):
+                        promoted_doc = parsed
+                except Exception:
+                    pass
+        articles.append(art)
+    story["articles"] = articles
+    if promoted_doc is not None:
+        story["official_doc"] = promoted_doc
+
+
 def get_stories(category: Optional[str] = None, limit: int = 40, min_sources: int = 1) -> List[Dict[str, Any]]:
     with get_connection() as conn:
         cursor = conn.cursor()
@@ -362,7 +420,15 @@ def get_stories(category: Optional[str] = None, limit: int = 40, min_sources: in
             query += " AND s.source_count >= ?"
             params.append(min_sources)
             
-        query += " ORDER BY s.article_count DESC, s.updated_at DESC LIMIT ?"
+        if category == "oficial":
+            query += (
+                " ORDER BY COALESCE("
+                "(SELECT MAX(a.published_at) FROM articles a "
+                "JOIN story_articles sa2 ON sa2.article_id = a.id "
+                "WHERE sa2.story_id = s.id), s.updated_at) DESC LIMIT ?"
+            )
+        else:
+            query += " ORDER BY s.article_count DESC, s.updated_at DESC LIMIT ?"
         params.append(limit)
         
         cursor.execute(query, params)
@@ -380,19 +446,7 @@ def get_stories(category: Optional[str] = None, limit: int = 40, min_sources: in
             story["divergent_points"] = json.loads(story.get("divergent_points") or "[]")
             story["framing_contrast"] = json.loads(story.get("framing_contrast") or "[]")
             
-            # Fetch articles for this story
-            cursor.execute("""
-                SELECT a.* FROM articles a
-                JOIN story_articles sa ON a.id = sa.article_id
-                WHERE sa.story_id = ?
-                ORDER BY a.published_at DESC
-            """, (story["id"],))
-            articles = []
-            for a in cursor.fetchall():
-                art = dict(a)
-                art["loaded_words"] = json.loads(art.get("loaded_words") or "[]")
-                articles.append(art)
-            story["articles"] = articles
+            _attach_story_articles(cursor, story)
             result.append(story)
             
         return result
@@ -426,18 +480,7 @@ def search_stories_db(query: str, limit: int = 50) -> List[Dict[str, Any]]:
             story["divergent_points"] = json.loads(story.get("divergent_points") or "[]")
             story["framing_contrast"] = json.loads(story.get("framing_contrast") or "[]")
             
-            cursor.execute("""
-                SELECT a.* FROM articles a
-                JOIN story_articles sa ON a.id = sa.article_id
-                WHERE sa.story_id = ?
-                ORDER BY a.published_at DESC
-            """, (story["id"],))
-            articles = []
-            for a in cursor.fetchall():
-                art = dict(a)
-                art["loaded_words"] = json.loads(art.get("loaded_words") or "[]")
-                articles.append(art)
-            story["articles"] = articles
+            _attach_story_articles(cursor, story)
             result.append(story)
             
         return result
@@ -465,18 +508,7 @@ def get_story_by_id(story_id: int) -> Optional[Dict[str, Any]]:
         story["divergent_points"] = json.loads(story.get("divergent_points") or "[]")
         story["framing_contrast"] = json.loads(story.get("framing_contrast") or "[]")
         
-        cursor.execute("""
-            SELECT a.* FROM articles a
-            JOIN story_articles sa ON a.id = sa.article_id
-            WHERE sa.story_id = ?
-            ORDER BY a.published_at DESC
-        """, (story_id,))
-        articles = []
-        for a in cursor.fetchall():
-            art = dict(a)
-            art["loaded_words"] = json.loads(art.get("loaded_words") or "[]")
-            articles.append(art)
-        story["articles"] = articles
+        _attach_story_articles(cursor, story)
         return story
 
 _SPECTRUM_SCALE = {
@@ -541,7 +573,7 @@ def get_database_stats() -> Dict[str, Any]:
         subj = float(r["subjectivity_score"] or 0.0)
         sentiment = r["sentiment_label"] or "neutral"
         story_id = r["story_id"]
-        is_political = cat != "ciencia"
+        is_political = cat not in ("ciencia", "oficial")
 
         if story_id is not None:
             story_all_sources[story_id].add(sid)

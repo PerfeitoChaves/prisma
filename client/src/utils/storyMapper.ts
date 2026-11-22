@@ -1,10 +1,13 @@
 import {
   type Coverage,
   type Divergence,
+  type OfficialDocument,
+  type OfficialKind,
   type Story,
   type ThemeId,
   outletById,
 } from "../data/news";
+import { extractCitedLaws, isAllowedOfficialPdfUrl } from "./officialDocParser";
 
 export interface ApiArticle {
   id: string;
@@ -39,12 +42,15 @@ export interface ApiStory {
   divergent_points?: any;
   framing_contrast?: any;
   is_ai_generated?: number | boolean;
+  official_doc?: OfficialDocument;
   articles?: ApiArticle[];
 }
 
 function cleanText(text?: string | null): string {
   if (!text) return "";
-  return text
+  const trimmed = text.trim();
+  if (/^(?:none|null|undefined)$/i.test(trimmed)) return "";
+  const cleaned = trimmed
     .replace(/\ufffd/g, "")
     .replace(/<[^>]*>/g, "")
     .replace(/&nbsp;/g, " ")
@@ -56,10 +62,12 @@ function cleanText(text?: string | null): string {
     .replace(/\(Leia mais[^)]*\)/gi, "")
     .replace(/Leia mais:?.*$/gi, "")
     .replace(/^VÍDEOS:\s*/i, "")
+    .replace(/^Relato factual sobre:\s*/i, "")
     .trim();
+  return /^(?:none|null|undefined)$/i.test(cleaned) ? "" : cleaned;
 }
 
-function parseIsoMs(isoString?: string): number {
+export function parseIsoMs(isoString?: string): number {
   if (!isoString) return 0;
   // Normaliza ISO sem fuso (salvo em UTC pelo backend) adicionando Z
   const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoString);
@@ -67,7 +75,7 @@ function parseIsoMs(isoString?: string): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
-function formatTime(isoString?: string): string {
+export function formatTime(isoString?: string): string {
   const ms = parseIsoMs(isoString);
   if (!ms) return "hoje";
   try {
@@ -105,6 +113,7 @@ function formatTime(isoString?: string): string {
 
 export function mapCategoryToTheme(cat?: string, slug?: string): ThemeId {
   const c = (cat || slug || "").toLowerCase();
+  if (c.includes("ofic") || c.includes("legisl") || c.includes("governo") || c.includes("dou")) return "oficial";
   if (c.includes("polit") || c.includes("eleic") || c.includes("poder")) return "politica";
   if (c.includes("econ") || c.includes("merc") || c.includes("finan")) return "economia";
   if (c.includes("guer") || c.includes("conflito") || c.includes("defes")) return "guerra";
@@ -115,10 +124,56 @@ export function mapCategoryToTheme(cat?: string, slug?: string): ThemeId {
   return "brasil";
 }
 
+function extractOfficialMeta(
+  title: string,
+  articles: ApiArticle[],
+  theme: ThemeId
+): {
+  isOfficial: boolean;
+  officialKind?: OfficialKind;
+  officialCode?: string;
+  officialOrgan?: string;
+} {
+  const outlets = articles.map((a) => outletById(a.source_id, a.source_name));
+  const hasOfficialOutlet = outlets.some((o) => o.isOfficial);
+  const isOfficial = theme === "oficial" || hasOfficialOutlet;
+  if (!isOfficial) return { isOfficial: false };
+
+  const combined = `${title} ${articles.map((a) => a.title).join(" ")}`;
+  const codeMatch = /\b(PEC|PLP|PL|MPV|MP|PLS|PDL)\s*(?:n[º°o.]*\s*)?(\d+(?:\/\d{4})?)/i.exec(combined);
+  let officialCode: string | undefined;
+  let officialKind: OfficialKind = "GOV";
+
+  if (codeMatch) {
+    const rawSigla = codeMatch[1].toUpperCase();
+    const sigla = rawSigla === "MPV" ? "MP" : rawSigla;
+    officialCode = `${sigla} ${codeMatch[2]}`;
+    if (sigla === "PEC") officialKind = "PEC";
+    else if (sigla === "PLP") officialKind = "PLP";
+    else if (sigla === "MP") officialKind = "MP";
+    else officialKind = "PL";
+  } else {
+    const srcIds = articles.map((a) => (a.source_id || "").toLowerCase()).join(" ");
+    const lower = combined.toLowerCase();
+    if (srcIds.includes("stf") || /\bstf\b/.test(lower)) officialKind = "STF";
+    else if (srcIds.includes("stj") || /\bstj\b/.test(lower)) officialKind = "STJ";
+    else if (srcIds.includes("tse") || /\btse\b/.test(lower)) officialKind = "TSE";
+    else if (srcIds.includes("bcb") || lower.includes("banco central")) officialKind = "BCB";
+    else if (srcIds.includes("dou") || lower.includes("diário oficial")) officialKind = "DOU";
+    else if (srcIds.includes("camara") || srcIds.includes("senado") || lower.includes("câmara") || lower.includes("senado")) {
+      officialKind = "CONGRESSO";
+    }
+  }
+
+  const firstOfficialOutlet = outlets.find((o) => o.isOfficial) ?? outlets[0];
+  const officialOrgan = firstOfficialOutlet?.name;
+
+  return { isOfficial: true, officialKind, officialCode, officialOrgan };
+}
+
 /**
- * Cria o resumo ultra-rápido de no máximo 2 linhas,
- * focado em fatos centrais, percentuais, métricas e placares.
- * Exemplo do usuário: "Votação Datafolha — Lula 47%, Flávio 53%"
+ * Cria o resumo ultra-rápido de no máximo 2 linhas para a newsletter,
+ * evitando repetir literalmente o título e priorizando dados concretos.
  */
 function buildTwoLineBrief(
   title: string,
@@ -127,50 +182,48 @@ function buildTwoLineBrief(
   articles?: ApiArticle[]
 ): string {
   const cleanTitle = cleanText(title);
+  const normTitle = cleanTitle.toLowerCase();
+
+  const isUsefulSnippet = (candidate: string) => {
+    const c = cleanText(candidate);
+    if (!c || c.length < 18) return false;
+    const lc = c.toLowerCase();
+    if (lc === normTitle || lc.startsWith("acontecimento central:")) return false;
+    if (lc.startsWith("fato reportado e verificado por")) return false;
+    if (lc.startsWith("pauta registrada inicialmente")) return false;
+    return true;
+  };
 
   // Procura por fato consensual com dados numéricos
   const numberRegex = /(\d+[\.,]?\d*%|\bR\$|\bUS\$|\bvotos?\b|\bcontra\b|\baprovad[oa]\b|\bempate\b|\blidera\b)/i;
-  
+
   if (consensus && consensus.length > 0) {
-    const dataFact = consensus.find((c) => numberRegex.test(c));
+    const dataFact = consensus.find((c) => isUsefulSnippet(c) && numberRegex.test(c));
     if (dataFact) {
       const cleanFact = cleanText(dataFact);
-      if (cleanFact.length <= 150) {
-        return cleanFact;
-      }
+      if (cleanFact.length <= 165) return cleanFact;
     }
   }
 
-  // Tenta extrair a primeira frase do resumo neutro se tiver dados
   if (neutralSummary) {
-    const firstSentence = cleanText(neutralSummary.split(/[.!?]\s+/)[0]);
-    if (firstSentence && firstSentence.length <= 150 && numberRegex.test(firstSentence)) {
+    const cleanSumm = cleanText(neutralSummary);
+    const firstSentence = cleanText(cleanSumm.split(/[.!?]\s+/)[0]);
+    if (isUsefulSnippet(firstSentence) && firstSentence.length <= 165) {
       return firstSentence;
     }
+    if (isUsefulSnippet(cleanSumm)) {
+      return cleanSumm.length <= 165 ? cleanSumm : `${cleanSumm.slice(0, 162).trim()}…`;
+    }
   }
 
-  // Se o título já tiver números/dados concretos
-  if (numberRegex.test(cleanTitle)) {
-    return cleanTitle;
-  }
-
-  // Tenta o primeiro artigo com dados numéricos no resumo ou título
   if (articles && articles.length > 0) {
     for (const a of articles) {
       const artSumm = cleanText(a.summary);
-      if (artSumm && numberRegex.test(artSumm)) {
-        const first = artSumm.split(/[.!?]\s+/)[0];
-        if (first && first.length >= 25 && first.length <= 150) {
-          return `${cleanTitle}: ${first}`;
-        }
+      if (isUsefulSnippet(artSumm)) {
+        const first = cleanText(artSumm.split(/[.!?]\s+/)[0]);
+        if (isUsefulSnippet(first) && first.length <= 165) return first;
       }
     }
-  }
-
-  // Fallback compacto direto ao ponto
-  if (neutralSummary) {
-    const s = cleanText(neutralSummary.split(/[.!?]\s+/)[0]);
-    if (s.length > 10 && s.length <= 140) return s;
   }
 
   return cleanTitle;
@@ -290,6 +343,51 @@ export function mapApiStoryToStory(apiStory: ApiStory): Story {
     apiStory.created_at;
 
   const publishedAtMs = parseIsoMs(latestIso);
+  const officialMeta = extractOfficialMeta(title, articles, theme);
+
+  let officialDoc: OfficialDocument | undefined;
+  if (apiStory.official_doc && typeof apiStory.official_doc === "object") {
+    const rawDoc = apiStory.official_doc;
+    const textBasis = [
+      title,
+      cleanText(apiStory.neutral_summary),
+      rawDoc.normativeText,
+      rawDoc.justification,
+      rawDoc.rawExcerpt,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    officialDoc = {
+      ...rawDoc,
+      pdfUrl: rawDoc.pdfUrl && isAllowedOfficialPdfUrl(rawDoc.pdfUrl) ? rawDoc.pdfUrl : undefined,
+      citedLaws:
+        rawDoc.citedLaws && rawDoc.citedLaws.length > 0
+          ? rawDoc.citedLaws
+          : extractCitedLaws(textBasis),
+    };
+  } else if (officialMeta.isOfficial) {
+    let house: "camara" | "senado" | undefined;
+    let proposalId: string | undefined;
+    for (const a of articles) {
+      const link = a.link || "";
+      const camMatch = /idProposicao=(\d+)/i.exec(link);
+      if (camMatch) {
+        house = "camara";
+        proposalId = camMatch[1];
+        break;
+      }
+      const senMatch = /\/materia\/(\d+)/i.exec(link);
+      if (senMatch) {
+        house = "senado";
+        proposalId = senMatch[1];
+        break;
+      }
+    }
+    const citedLaws = extractCitedLaws(`${title}\n${summary}`);
+    if (house || citedLaws.length > 0) {
+      officialDoc = { house, proposalId, citedLaws };
+    }
+  }
 
   return {
     id,
@@ -302,12 +400,16 @@ export function mapApiStoryToStory(apiStory: ApiStory): Story {
     time: formatTime(latestIso),
     publishedAtMs: publishedAtMs || undefined,
     isAiGenerated: Boolean(apiStory.is_ai_generated),
+    ...officialMeta,
+    officialDoc,
     stamp,
     consensus,
     divergences,
     blindSpot:
       cleanText(apiStory.blindspot_warning) ||
-      "Nenhuma divergência grave de dados oficiais encontrada entre as redações monitoradas.",
+      (officialMeta.isOfficial
+        ? "Documento primário oficial. Use a busca para acompanhar a repercussão editorial na imprensa."
+        : "Nenhuma divergência grave de dados oficiais encontrada entre as redações monitoradas."),
     coverage,
   };
 }

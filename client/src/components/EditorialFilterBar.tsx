@@ -60,10 +60,10 @@ const SORT_OPTIONS: { id: SortOption; label: string; icon: typeof Clock; descrip
 ];
 
 const BLINDSPOT_OPTIONS: { id: BlindspotFilter; label: string; badge?: string }[] = [
-  { id: "todos", label: "Todos os Vereditos" },
-  { id: "equilibrada", label: "⚖️ Cobertura Equilibrada", badge: "Equilíbrio" },
-  { id: "ponto_cego_direita", label: "👁️ Ponto Cego da Direita", badge: "Esquerda cobre" },
-  { id: "ponto_cego_esquerda", label: "👁️ Ponto Cego da Esquerda", badge: "Direita cobre" },
+  { id: "todos", label: "Todos os vereditos" },
+  { id: "equilibrada", label: "Cobertura equilibrada", badge: "Equilíbrio" },
+  { id: "ponto_cego_direita", label: "Ponto cego da direita", badge: "Esquerda cobre" },
+  { id: "ponto_cego_esquerda", label: "Ponto cego da esquerda", badge: "Direita cobre" },
 ];
 
 export default function EditorialFilterBar({
@@ -77,17 +77,17 @@ export default function EditorialFilterBar({
   filteredCount,
 }: EditorialFilterBarProps) {
   return (
-    <div className="mx-auto max-w-4xl px-3 pt-3 sm:px-4">
-      <div className="rounded-xl border border-rule bg-paper2/90 p-3 shadow-xs backdrop-blur-xs md:p-3.5">
+    <div className="mx-auto max-w-4xl px-3 pt-2.5 sm:px-4">
+      <div className="rounded-xl border border-rule bg-paper2/70 p-3.5">
         {/* ── BARRA DE ORDENAÇÃO RÁPIDA (QUICK SORT BAR) ── */}
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.15em] text-ink3">
-            <span className="flex items-center gap-1.5">
-              <SlidersHorizontal className="h-3 w-3 text-signal" />
-              <span>Ordenação Rápida</span>
+          <div className="flex items-center justify-between text-[11.5px] font-medium text-ink3">
+            <span className="flex items-center gap-1.5 text-ink2 font-semibold">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-signal" />
+              <span>Ordenação</span>
             </span>
-            <span className="font-mono text-[9.5px] text-ink3">
-              {filteredCount} {filteredCount === 1 ? "matéria exibida" : "matérias exibidas"}
+            <span className="tabular-nums text-[11px] text-ink3">
+              {filteredCount} {filteredCount === 1 ? "matéria" : "matérias"}
               {filteredCount !== totalStories && ` (de ${totalStories})`}
             </span>
           </div>
@@ -103,17 +103,17 @@ export default function EditorialFilterBar({
                   onClick={() => onSortChange(opt.id)}
                   title={opt.description}
                   className={cn(
-                    "flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold tracking-tight transition-all cursor-pointer",
+                    "flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors cursor-pointer",
                     isActive
-                      ? "border-ink bg-ink text-paper2 shadow-xs"
-                      : "border-rule/80 bg-paper text-ink2 hover:border-ink/40 hover:bg-paper2 hover:text-ink active:scale-[0.98]"
+                      ? "border-ink bg-ink text-paper2"
+                      : "border-rule bg-paper text-ink2 hover:border-ink/30 hover:text-ink"
                   )}
                   aria-pressed={isActive}
                 >
                   <Icon
                     className={cn(
-                      "h-3.5 w-3.5 shrink-0 transition-colors",
-                      isActive ? "text-signal" : "text-ink3"
+                      "h-3.5 w-3.5 shrink-0",
+                      isActive ? "text-paper2" : "text-ink3"
                     )}
                   />
                   <span className="truncate">{opt.label}</span>
@@ -124,15 +124,14 @@ export default function EditorialFilterBar({
         </div>
 
         {/* ── FILTRO POR ESPECTRO & PONTO CEGO ── */}
-        <div className="mt-3 border-t border-dashed border-rule/70 pt-2.5">
+        <div className="mt-3 border-t border-rule pt-2.5">
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-ink3">
-              <Eye className="h-3 w-3 text-ink2" />
-              <span>Espectro & Veredito:</span>
+            <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink2">
+              <Eye className="h-3.5 w-3.5 text-ink3" />
+              <span>Veredito editorial:</span>
             </div>
 
-            {/* Seletor Segmentado / Dropdown */}
-            <div className="no-scrollbar flex items-center gap-1 overflow-x-auto py-0.5">
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5">
               {BLINDSPOT_OPTIONS.map((b) => {
                 const isActive = blindspotFilter === b.id;
                 return (
@@ -141,10 +140,10 @@ export default function EditorialFilterBar({
                     type="button"
                     onClick={() => onBlindspotChange(b.id)}
                     className={cn(
-                      "shrink-0 rounded-md border px-2.5 py-1 text-[10.5px] font-semibold transition-all cursor-pointer",
+                      "shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer",
                       isActive
-                        ? "border-signal bg-signal/10 text-signal font-bold shadow-xs"
-                        : "border-rule/60 bg-paper/60 text-ink2 hover:border-ink/30 hover:text-ink"
+                        ? "border-ink bg-ink text-paper2"
+                        : "border-rule bg-paper text-ink2 hover:border-ink/30 hover:text-ink"
                     )}
                     aria-pressed={isActive}
                   >
@@ -158,25 +157,25 @@ export default function EditorialFilterBar({
 
         {/* ── CHIP DE TAG TEMÁTICA ATIVA ── */}
         {activeTag && (
-          <div className="mt-3 flex items-center justify-between rounded-lg border border-signal/30 bg-signal/5 px-3 py-2 text-xs">
+          <div className="mt-3 flex items-center justify-between rounded-lg border border-rule bg-paper px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-signal">
-                Filtrando por tópico:
+              <span className="text-[11px] font-medium text-ink3">
+                Tópico ativo:
               </span>
-              <span className="inline-flex items-center gap-1 rounded bg-signal/15 px-2 py-0.5 font-mono text-xs font-bold text-signal border border-signal/25">
+              <span className="inline-flex items-center gap-1 rounded-full bg-signal/10 px-2.5 py-0.5 text-xs font-semibold text-signal">
                 {activeTag.startsWith("#") ? activeTag : `#${activeTag}`}
               </span>
               <span className="text-[11px] text-ink3">
-                ({filteredCount} {filteredCount === 1 ? "matéria encontrada" : "matérias encontradas"})
+                ({filteredCount} {filteredCount === 1 ? "matéria" : "matérias"})
               </span>
             </div>
             <button
               type="button"
               onClick={onClearTag}
-              className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] font-bold text-signal transition-colors hover:bg-signal/15 hover:text-ink cursor-pointer"
+              className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-ink2 transition-colors hover:text-signal cursor-pointer"
               aria-label="Limpar filtro de tag"
             >
-              <span>Limpar filtro</span>
+              <span>Limpar</span>
               <X className="h-3 w-3" />
             </button>
           </div>

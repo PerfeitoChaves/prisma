@@ -1,5 +1,5 @@
 // PRISMA Service Worker — Cache inteligente & Suporte Offline
-const CACHE_NAME = 'prisma-pwa-v3';
+const CACHE_NAME = 'prisma-pwa-v7';
 
 const APP_SHELL = [
   './',
@@ -42,8 +42,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Não interceptar requisições não-GET ou streams de áudio/vídeo contínuos
-  if (req.method !== 'GET' || url.protocol.startsWith('chrome-extension')) {
+  // Não interceptar requisições não-GET, extensões ou origens externas (ex.: APIs Câmara/Senado)
+  if (req.method !== 'GET' || url.protocol.startsWith('chrome-extension') || url.origin !== self.location.origin) {
     return;
   }
 
@@ -72,6 +72,11 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => caches.match('./index.html') || caches.match('./'))
     );
+    return;
+  }
+
+  // Não interceptar proxy de PDFs oficiais binários nem caches de streams
+  if (url.pathname.includes('/api/official-pdf')) {
     return;
   }
 

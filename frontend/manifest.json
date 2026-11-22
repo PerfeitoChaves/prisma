@@ -5,8 +5,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f2ea",
-  "theme_color": "#171410",
+  "background_color": "#ffffff",
+  "theme_color": "#0f172a",
   "orientation": "portrait-primary",
   "lang": "pt-BR",
   "categories": ["news", "magazines", "multimedia"],
@@ -32,10 +32,10 @@
   ],
   "shortcuts": [
     {
-      "name": "Giro 2 Linhas",
-      "short_name": "Giro 2L",
+      "name": "Edição de Hoje",
+      "short_name": "Edição",
       "url": "./#capa",
-      "description": "Resumo ultra-rápido de notícias em 2 linhas",
+      "description": "Leitura rápida em formato newsletter das principais notícias do dia",
       "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
     },
     {

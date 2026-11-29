@@ -43,7 +43,7 @@ O **PRISMA** (antigo *Fatos Cruzados*) é uma plataforma jornalística pessoal, 
 | Camada | Tecnologia | Papel |
 | :--- | :--- | :--- |
 | **Coleta & NLP** | GitHub Actions (`update-news.yml`) | Roda testes (`backend/tests`), coleta 114 fontes (RSS + APIs da Câmara/Senado), agrupa via TF-IDF + `AgglomerativeClustering`, sintetiza e envia em lotes para o D1. |
-| **API & Edge** | Cloudflare Workers + KV + D1 (`worker/index.ts`) | Monitora novidades nos feeds RSS, dispara o workflow sob demanda, serve `/api/stories`, `/api/search`, `/api/stats`, `/api/trends`, `/api/live/channels`, `/feed.xml` e faz retenção automática (120 dias). |
+| **API & Edge** | Cloudflare Workers + KV + D1 (`worker/index.ts`) | Monitora novidades nos feeds RSS, dispara o workflow sob demanda, serve `/api/stories`, `/api/search`, `/api/stats`, `/api/trends`, `/api/live/channels`, `/feed.xml` e faz retenção automática (7 dias). |
 | **Frontend** | React 19 + Tailwind 4 + Vite (`client/` → `docs/`) | Interface estática hospedada gratuitamente no GitHub Pages e servida sob `pchaves.org/prisma/`. |
 
 ---

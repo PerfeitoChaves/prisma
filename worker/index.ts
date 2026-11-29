@@ -106,27 +106,25 @@ const json = (body: unknown, status = 200, cors = true) =>
     },
   });
 
-const RETENTION_DAYS = 120; // mantém 4 meses de acervo; limpa em pequenos lotes 1x/dia para manter o D1 grátis leve (< 5 GB)
-const PRUNE_INTERVAL_MS = 24 * 3600_000;
+const RETENTION_DAYS = 7; // mantém só 1 semana de acervo: o D1 grátis tem 500 MB e cada dia ocupa ~10 MB
+const PRUNE_BATCH = 1000; // linhas por tabela a cada ingest (o Action manda vários lotes por rodada, então o atraso some rápido)
 
-async function pruneOldRecords(env: Env): Promise<number> {
+const retentionCutoff = (now = Date.now()) => new Date(now - RETENTION_DAYS * 86_400_000).toISOString();
+
+// Roda antes de cada ingest: apaga em lotes o que passou de RETENTION_DAYS, liberando espaço antes de inserir
+async function pruneOldRecords(env: Env, cutoff: string): Promise<number> {
   try {
-    const lastPrune = await env.DB.prepare("SELECT value FROM meta WHERE key = 'last_prune'").first<string>("value");
-    const now = Date.now();
-    if (lastPrune && now - Number(lastPrune) < PRUNE_INTERVAL_MS) return 0;
-
-    const cutoff = new Date(now - RETENTION_DAYS * 86_400_000).toISOString();
     const res = await env.DB.batch([
       env.DB.prepare(
-        "DELETE FROM stories WHERE key IN (SELECT key FROM stories WHERE latest_pub < ?1 LIMIT 500)"
-      ).bind(cutoff),
+        "DELETE FROM stories WHERE key IN (SELECT key FROM stories WHERE latest_pub < ?1 LIMIT ?2)"
+      ).bind(cutoff, PRUNE_BATCH),
       env.DB.prepare(
-        "DELETE FROM articles WHERE id IN (SELECT id FROM articles WHERE published_at < ?1 LIMIT 500)"
-      ).bind(cutoff),
-      env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_prune', ?1)").bind(String(now)),
+        "DELETE FROM articles WHERE id IN (SELECT id FROM articles WHERE published_at < ?1 LIMIT ?2)"
+      ).bind(cutoff, PRUNE_BATCH),
     ]);
     return (res[0].meta.changes ?? 0) + (res[1].meta.changes ?? 0);
-  } catch {
+  } catch (e) {
+    console.error("prune falhou", e);
     return 0;
   }
 }
@@ -136,30 +134,35 @@ async function ingest(request: Request, env: Env): Promise<Response> {
   if (request.headers.get("Authorization") !== `Bearer ${env.INGEST_TOKEN}`) return json({ error: "unauthorized" }, 401, false);
   const body = (await request.json()) as IngestBody;
 
+  // Limpa antes de inserir: se o banco estiver no limite, o espaço liberado já serve para este lote
+  const cutoff = retentionCutoff();
+  const pruned = await pruneOldRecords(env, cutoff);
+  // Pautas que já nascem fora da janela não são gravadas (seriam apagadas na próxima rodada)
+  const fresh = body.stories.filter((s) => s.latest_pub >= cutoff);
+
   // Só regrava a pauta se o conteúdo mudou (economiza escritas do plano grátis)
   const upsert = env.DB.prepare(
     `INSERT INTO stories (key, category, latest_pub, hash, data) VALUES (?1, ?2, ?3, ?4, ?5)
      ON CONFLICT(key) DO UPDATE SET category = excluded.category, latest_pub = excluded.latest_pub, hash = excluded.hash, data = excluded.data
      WHERE stories.hash != excluded.hash`
   );
-  const stmts = body.stories.map((s) => upsert.bind(s.key, s.category, s.latest_pub, s.hash, s.data));
+  const stmts = fresh.map((s) => upsert.bind(s.key, s.category, s.latest_pub, s.hash, s.data));
   // Matérias num único INSERT via json_each, para não estourar o limite de queries por invocação
   stmts.push(
     env.DB.prepare(
       `INSERT INTO articles (id, story_key, source_id, source_name, spectrum, category, published_at, subjectivity, sentiment, loaded_words)
        SELECT j.value ->> 'id', j.value ->> 'story_key', j.value ->> 'source_id', j.value ->> 'source_name', j.value ->> 'spectrum',
               j.value ->> 'category', j.value ->> 'published_at', j.value ->> 'subjectivity', j.value ->> 'sentiment', j.value ->> 'loaded_words'
-       FROM json_each(?1) j WHERE true
+       FROM json_each(?1) j WHERE (j.value ->> 'published_at') IS NULL OR (j.value ->> 'published_at') >= ?2
        ON CONFLICT(id) DO UPDATE SET story_key = excluded.story_key WHERE articles.story_key != excluded.story_key`
-    ).bind(body.articles)
+    ).bind(body.articles, cutoff)
   );
   stmts.push(env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('feed', ?1)").bind(body.meta));
 
   const res = await env.DB.batch(stmts);
-  const n = body.stories.length;
+  const n = fresh.length;
   const written = res.slice(0, n).reduce((acc, r) => acc + (r.meta.changes ?? 0), 0);
-  const pruned = await pruneOldRecords(env);
-  return json({ received: n, written, articles: res[n].meta.changes ?? 0, pruned }, 200, false);
+  return json({ received: body.stories.length, skipped_old: body.stories.length - n, written, articles: res[n].meta.changes ?? 0, pruned }, 200, false);
 }
 
 // Espectro editorial (rótulo do veículo) em escala numérica: -2 esquerda … +2 direita

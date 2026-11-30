@@ -167,6 +167,7 @@ const SV = `CASE spectrum WHEN 'left' THEN -2 WHEN 'center-left' THEN -1 WHEN 'c
 // Fontes científicas e oficiais não têm espectro político: ficam fora das métricas por espectro
 const POLITICAL = `category NOT IN ('ciencia', 'oficial')`;
 const STATS_TTL_MS = 3 * 3600_000; // agregações varrem a tabela toda: recalcula no máx. a cada 3h (cota de leituras do D1 grátis)
+const STATS_CRON = "17 */6 * * *"; // tem que ser igual ao de wrangler.json: recálculo garantido 4x/dia (~1M leituras/dia com 1 semana de acervo)
 
 async function computeStats(env: Env) {
   const q = <T>(sql: string) => env.DB.prepare(sql).all<T>().then((r) => r.results);
@@ -242,6 +243,19 @@ async function computeStats(env: Env) {
   };
 }
 
+// Recalcula as estatísticas e guarda no meta. Chamado pela rota (cache vencido) e pelo cron de 6h,
+// para o cache não ficar parado quando ninguém abre o Observatório (ex.: depois de uma limpeza grande).
+async function refreshStats(env: Env) {
+  const fresh = await computeStats(env);
+  try {
+    await env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('stats', ?1)").bind(JSON.stringify(fresh)).run();
+  } catch (e) {
+    // Banco cheio ou cota de escrita estourada: o cálculo continua valendo para esta resposta
+    console.error("[PRISMA] falha ao salvar stats", e);
+  }
+  return fresh;
+}
+
 // GET /prisma/api/stats — estatísticas agregadas de todo o acervo (cache de 3h no meta) + saúde das fontes
 async function stats(env: Env): Promise<Response> {
   const { results: metaRows } = await env.DB.prepare(
@@ -258,15 +272,28 @@ async function stats(env: Env): Promise<Response> {
     }
   }
 
+  let cached: Record<string, unknown> | null = null;
   if (byKey.stats) {
-    const parsed = JSON.parse(byKey.stats);
-    if (Date.now() - Date.parse(parsed.computed_at) < STATS_TTL_MS) {
-      return json(source_health ? { ...parsed, source_health } : parsed);
+    try {
+      cached = JSON.parse(byKey.stats);
+    } catch {
+      cached = null;
     }
   }
-  const fresh = await computeStats(env);
-  await env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('stats', ?1)").bind(JSON.stringify(fresh)).run();
-  return json(source_health ? { ...fresh, source_health } : fresh);
+  if (cached && Date.now() - Date.parse(String(cached.computed_at)) < STATS_TTL_MS) {
+    return json(source_health ? { ...cached, source_health } : cached);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await refreshStats(env);
+  } catch (e) {
+    // Se o recálculo falhar, serve o último cache marcado como velho em vez de derrubar a página
+    console.error("[PRISMA] falha ao recalcular stats", e);
+    if (!cached) return json({ error: "stats unavailable" }, 503);
+    body = { ...cached, stale: true };
+  }
+  return json(source_health ? { ...body, source_health } : body);
 }
 
 const CAT_COUNTS_TTL_MS = 30 * 60_000; // evita full scan de stories em cada abertura da capa (cota de 5M leituras/dia do D1 grátis)
@@ -492,7 +519,13 @@ async function proxyOfficialPdf(url: URL, method: string): Promise<Response> {
 }
 
 export default {
-  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    // Cron próprio para as stats: roda numa invocação separada do watch (não divide os 10 ms de CPU)
+    // e, se falhar, só tenta de novo no próximo horário, sem martelar a cota de leituras
+    if (event.cron === STATS_CRON) {
+      ctx.waitUntil(refreshStats(env).then(() => undefined, (e) => console.error("[PRISMA] cron de stats falhou", e)));
+      return;
+    }
     ctx.waitUntil(watch(env, Date.now()));
   },
 
